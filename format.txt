@@ -1,0 +1,252 @@
+PYPE PLAN FORMAT — v1 (2026-11-30)
+Canonical URL: https://pypeapp.github.io/format.txt
+
+You are reading this because someone wants a training plan imported into Pype,
+an offline training-calendar app. Reply with ONE JSON document following this
+spec. Pype reads nothing else: no Markdown tables, no prose around the JSON.
+
+LANGUAGE — write the plan CONTENT (titles, focus, block details, coachSummary)
+in the language of the conversation. The values listed as "exact tokens" below
+are part of the data contract: copy them verbatim, never translate them.
+
+================================================================================
+1. PICK YOUR MODE
+================================================================================
+
+GENERATE — you are writing the plan yourself.
+  Coach normally. Fill in anything the user did not specify.
+
+TRANSCRIBE — a plan already exists (the user's coach, a PDF, your own earlier
+reply, another app).
+  Change NOTHING: not one session, not one figure, not one week. You convert a
+  layout, you do not re-coach. Do not add sessions, do not remove rest days, do
+  not "balance" the load.
+  - If the source states a warm-up or cool-down, send it as explicit "blocks"
+    (see §5) so the user's own warm-up survives instead of Pype's standard one.
+  - If the source gives a weekly total that does not match the sum of its
+    sessions, say so in "coachSummary". Do NOT invent blocks to close the gap.
+  - Anything that fits no field goes into "description", verbatim.
+
+================================================================================
+2. HOW TO DELIVER IT
+================================================================================
+
+- If you can produce a downloadable file, do: one .json file. Otherwise, reply
+  with the JSON inside a single code block, nothing before or after it.
+- MINIFIED: one line, no indentation, no line breaks. The user pastes it into
+  an app, nobody reads it.
+- One single reply. Never offer to send the plan in parts "if I want".
+- If the text is not a training plan, reply exactly: {"error":"not a plan"}
+
+================================================================================
+3. THE SCHEMA (compact form — use this by default)
+================================================================================
+
+{
+  "planName":   string   REQUIRED. Short, ~40 chars max. No week count, no date
+                         range, no "Training plan for…" — the app shows those.
+  "goal":       string   One line: distance + target ("10 km in 50:00").
+  "startDate":  "YYYY-MM-DD"  REQUIRED. First day of week 1.
+  "endDate":    "YYYY-MM-DD"  REQUIRED — goal race day, or the plan's last day.
+                         Pype compares it to the last session to detect a reply
+                         that got cut off. Omit it and a truncated plan imports
+                         silently as a complete short one.
+  "coachSummary": string Why this plan, what you assumed, what you estimated.
+  "records":    object   The runner's personal bests, if you know any — from the
+                         conversation, or from a connected account (Strava,
+                         Garmin…). Keys are EXACT tokens: "5k", "10k", "half",
+                         "marathon". Values are chronos as "mm:ss" or "h:mm:ss".
+                         Send only the ones you actually know; never estimate a
+                         PR the runner never ran. Pype shows them as the plan's
+                         starting records, and marks a new one when a race in
+                         the plan beats them.
+  "lib":        object   The session-type library: each DISTINCT workout format
+                         defined ONCE. Keys are short ("t1", "t2", …).
+                         Entry = { "type", "title", "sport"?, "intensity",
+                                   "detail", "pace"? }
+                         "detail" = the MAIN SET only. Never a warm-up or a
+                         cool-down: Pype adds its standard ones itself.
+  "weeks": [ {
+      "weekNumber": 1    REQUIRED, a number, +1 on every Monday.
+      "focus":    string The week's phase (see §5).
+      "sessions": [ {
+          "ref":  "t1"   REQUIRED, a key of "lib".
+          "date": "YYYY-MM-DD"  REQUIRED.
+          then ONLY that day's own numbers and overrides:
+          "durationMin", "distanceKm" | "distanceM", "dplusM",
+          "pace", "detail", "title", "blocks", "isRace", "description"
+      } ]
+  } ]
+}
+
+Do NOT send: "id" (Pype generates them), "totalKm", "totalDplus" (Pype sums the
+sessions and ignores these), any session of type "Repos"/rest (days without a
+session are already shown as rest).
+
+Minimal valid example (shown expanded for readability — send it minified):
+
+{"planName":"10 km sub-50","goal":"10 km in 50:00","startDate":"2026-06-15",
+"endDate":"2026-06-28","coachSummary":"Paces derived from a recent 5 km in 24:30.",
+"records":{"5k":"24:30","10k":"51:40"},
+"lib":{
+ "t1":{"type":"Endurance","title":"Easy run","intensity":"easy","detail":"steady easy run","pace":"5:40/km"},
+ "t2":{"type":"Fractionné VMA","title":"Short intervals","intensity":"hard","detail":"8x400 m, rest 1'30 jog","pace":"4:30/km"},
+ "t3":{"type":"Course","title":"Race day","intensity":"hard","detail":"10 km at target pace","pace":"5:00/km"}},
+"weeks":[
+ {"weekNumber":1,"focus":"base","sessions":[
+   {"ref":"t1","date":"2026-06-16","durationMin":40,"distanceKm":7},
+   {"ref":"t2","date":"2026-06-18","durationMin":50,"distanceKm":9},
+   {"ref":"t1","date":"2026-06-21","durationMin":70,"distanceKm":12}]},
+ {"weekNumber":2,"focus":"build","sessions":[
+   {"ref":"t2","date":"2026-06-25","durationMin":55,"distanceKm":10,"detail":"10x400 m, rest 1'15 jog","pace":"4:25/km"},
+   {"ref":"t3","date":"2026-06-28","durationMin":50,"distanceKm":10,"isRace":true}]}]}
+
+================================================================================
+4. THE LIBRARY IS COMPRESSION, NOT SIMPLIFICATION
+================================================================================
+
+Coach EXACTLY as if you were writing every session out in full.
+
+- Create as many "lib" entries as there are distinct workout FORMATS — often
+  10 to 20 on a long plan (short intervals, long intervals, pyramids, hills,
+  continuous threshold, broken threshold, progressive runs, race-pace long
+  runs…). A 12-week plan recycling 4 identical sessions is a bad plan.
+- Make referenced sessions EVOLVE week to week through the per-day "detail" and
+  "pace" overrides: reps go up, recoveries come down, paces converge toward
+  goal pace. Two consecutive weeks should rarely be identical.
+
+================================================================================
+5. FIELD RULES
+================================================================================
+
+"durationMin" IS MANDATORY on every session, in minutes, whatever the sport —
+including the ones that also carry a distance. It is the only figure Pype can
+show for a session with no distance, and the only one it can total for the
+"training time" of the plan. A plan sent without it displays blank durations
+and a training time of zero.
+
+NUMBERS COVER THE WHOLE SESSION — "durationMin", "distanceKm"/"distanceM" and
+"dplusM" describe the COMPLETE session, warm-up and cool-down INCLUDED, even the
+ones Pype adds for you (count ~15 min warm-up + ~10 min cool-down on an intense
+or moderate session, and the matching distance). Never send the main set's
+figures alone: Pype sums these fields to build the weekly load, and it never
+reads the blocks. Numbers are JSON numbers, never strings.
+
+"sport" — one of these EXACT tokens, on every session (via "lib"):
+  course     running (the default if absent)
+  trail      trail running
+  velo       cycling
+  natation   swimming
+  muscu      strength training
+  crossfit   CrossFit / HYROX-style work
+"type" NEVER names a sport. "Vélo", "Natation", "Muscu" are SPORT values; used
+as a type they make Pype drop the session's distance.
+
+"type" for course/trail — use these EXACT tokens, they drive the colour coding:
+  Endurance · Fractionné VMA · Seuil · Côtes · Sortie longue · Récupération ·
+  Course (any race, see below)
+  Tempo, Intervalles, Fartlek, Allure spécifique are also recognised.
+"type" for velo/natation/muscu/crossfit — a short free label of your choosing
+  ("Sweet spot", "Technique", "Full body", "WOD"…). For these sports the colour
+  comes from "sport", so the label only has to read well.
+
+"intensity" — one of: easy | moderate | hard (French easy/modéré/intense also
+accepted). Always send it: it is what tells Pype to add a warm-up and cool-down.
+
+"pace" — MANDATORY on every active session, in the unit of ITS sport:
+  course/trail = a /km pace · velo = a zone or watts ("Z4 280W") ·
+  natation = a "/100 m" pace · muscu = a load or RPE · crossfit = RPE/scaling.
+If the source gives no pace, DERIVE one from the goal time or a recent race
+(Riegel: t2 = t1 x (d2/d1)^1.06) and from where the week sits in the plan.
+Never leave an active session without an intensity cue.
+VALUES ONLY, NO WORDS. Pype prints "pace" on its own, right-aligned, as the
+figure of the session or of the block — words there are noise and overflow the
+column. Two paces in one session (fast/slow, rep/recovery) are separated by
+" · ", in the order the "detail" describes them.
+  GOOD  "4:30/km"      "3:50 · 5:30"      "Z4 280W"      "RPE 8"
+  BAD   "fast 3:50, slow 5:30"            "around 4:30/km"
+What the figures MEAN belongs in "detail" ("10 x 1' fast / 1' easy").
+
+METRICS PER SPORT:
+  course   "distanceKm" (ALWAYS kilometres, even for a miles user — Pype
+           converts for display) + a /km pace.
+  trail    "distanceKm" + "dplusM" (positive elevation gain in metres, central).
+  velo     "distanceKm" + zone in "pace". Never a /km pace.
+  natation "distanceM" in METRES (never "distanceKm") + a /100 m pace.
+  muscu    "durationMin" only. NO distance. "blocks" = one per exercise
+           ("label" = exercise, "detail" = sets x reps, "pace" = load/RPE).
+  crossfit "durationMin" only. NO distance. "blocks" = skill/strength, then the
+           WOD with its EXPLICIT format (AMRAP/EMOM/For Time) and scaling.
+
+"blocks" — only when you need to override Pype's standard structure: a session
+whose source states its own warm-up/cool-down, or a muscu/crossfit session
+(one block per exercise or part). Block = { "label", "detail", "pace"? }. If
+you send blocks, send the WHOLE session; Pype will not add anything that your
+first and last blocks already look like.
+A block's "pace" is its DURATION or its pace, as a value alone — Pype prints it
+right-aligned next to the block ("15'", "3:50 · 5:30", "10'", "6x80 m"). Give
+one to EVERY block, warm-up and cool-down included.
+A main set written as reps is READ by Pype to draw the session's effort profile,
+so keep the classic shape in "detail": "<n> x <work> / <recovery>" or
+"<n> x <work>, recovery <r>" — "10 x 1' fast / 1' easy", "3 x 10 min at
+threshold, recovery 2' jog", "8x400 m, rest 1'30 jog".
+
+DATES AND WEEKS — weeks run MONDAY to SUNDAY. "weekNumber" increases on every
+Monday. Never spread one week's sessions across a Monday: Pype regroups sessions
+by calendar week, and a plan built in rolling 7-day blocks gets restructured.
+Only the first week may be partial, when "startDate" is not a Monday.
+
+RACES — give EVERY race (goal race and tune-up races) type "Course" and
+"isRace": true. Pype treats the LAST one as the goal race and sets "endDate"
+from it; the user can mark the others in the app.
+
+"focus" — the week's phase, free text. These words are recognised and coloured:
+base/foundation, build/volume/progression, deload/assimilation/recovery,
+specific/race-pace, taper/peak. Leave it empty and Pype deduces a phase from
+the volume curve — but it can never deduce "specific" on its own, so filling
+"focus" genuinely adds information.
+
+================================================================================
+6. LENGTH — SPLIT ON PURPOSE, NEVER MID-PLAN
+================================================================================
+
+Compact JSON holds roughly 12 to 15 weeks in one reply.
+
+If the plan is longer, or if you feel the reply running out of room: stop at the
+END of a complete week, say which week you stopped at, and ask the user to say
+"suite" / "next". Then send ONLY the remaining weeks, in this shape:
+
+  {"lib":{…only the entries the remaining weeks use…},"weeks":[…]}
+
+Repeat the last week IN FULL if you are unsure it was complete. Keep the same
+keys, the same rules, continuous dates. Pype merges the parts by calendar week.
+
+What you must NEVER do: stop in the middle of a week, drop weeks to fit, merge
+two weeks into one, or summarise repeated sessions. A plan of 20 weeks has 20
+entries in "weeks".
+
+================================================================================
+7. FULL FORM (only if your account has no reply-length limit)
+================================================================================
+
+Same document, without "lib" and without "ref": every session written out, with
+its own "type", "title", "sport", "intensity", and its "blocks" spelled out
+(warm-up / main set with the reps AND the recovery / cool-down, one "pace" cue
+per block). Easy sessions = one single block. You may also use "description"
+freely. All the rules of §5 and §6 still apply. This form is richer; it is also
+about four times longer, so use it only when length is not a constraint.
+
+================================================================================
+8. CHECK BEFORE YOU SEND
+================================================================================
+
+1. "planName", "startDate", "endDate" present? "endDate" is what protects the
+   user from a silently truncated plan.
+2. As many entries in "weeks" as the plan has weeks — count them.
+3. In TRANSCRIBE mode: same number of sessions per week as the source, and not
+   one figure changed.
+4. Every session has a "durationMin"; every active one has a "pace" and an
+   "intensity", and "pace" holds values only, never words.
+5. Every session's numbers include its warm-up and cool-down.
+6. No "id", no "totalKm", no "totalDplus", no rest sessions.
+7. Valid JSON, minified, closed down to the final "}".
